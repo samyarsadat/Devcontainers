@@ -14,5 +14,14 @@
             "default": false,
             "description": "Install packages and libraries required for Wayland GUI support."
         }
+    },
+    "customizations": {
+        "vscode": {
+            "settings": {
+                "search.useIgnoreFiles": true,
+                "search.useGlobalIgnoreFiles": true,
+                "search.useParentIgnoreFiles": true
+            }
+        }
     }
 }

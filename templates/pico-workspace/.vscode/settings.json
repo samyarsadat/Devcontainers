@@ -1,4 +1,5 @@
 {
+    "cmake.sourceDirectory": "${workspaceFolder}",
     "cmake.options.statusBarVisibility": "hidden",
     "cmake.options.advanced": {
         "build": {
@@ -28,5 +29,16 @@
         "buildPreset": {
             "statusBarVisibility": "hidden"
         }
-    }
+    },
+    "files.watcherExclude": {
+        "build/**": true,
+        "libmicroros/firmware/**": true
+    },
+    "C_Cpp.files.exclude": {
+        "libmicroros/firmware": true
+    },
+    "python.analysis.exclude": [
+        "${workspaceFolder}/build",
+        "${workspaceFolder}/libmicroros/firmware"
+    ]
 }

@@ -38,21 +38,22 @@ ROS_COMMAND = [
 ]
 
 
-def fail(message: str, status: int = 1) -> None:
+def fail(message: str, status: int = 2) -> None:
     print(message, file=sys.stderr)
     raise SystemExit(status)
 
 def input_path(value: str) -> Path:
     if not value:
-        raise argparse.ArgumentTypeError("path must not be empty")
+        raise argparse.ArgumentTypeError("Path must not be empty!")
     return Path(value)
 
 
 def build_library(arguments: argparse.Namespace) -> None:
     workspace = arguments.workspace.resolve()
     if workspace == Path("/"):
-        fail("workspace must not be /", 2)
+        fail("Workspace must not be '/'!")
 
+    build_type = arguments.build_type
     firmware = workspace / "firmware"
     toolchain = arguments.toolchain.resolve()
     meta = arguments.meta.resolve()
@@ -60,33 +61,42 @@ def build_library(arguments: argparse.Namespace) -> None:
 
     for path in (toolchain, meta, *packages):
         if path.is_relative_to(firmware):
-            fail(f"inputs must be outside the generated firmware directory: {path}", 2)
+            fail(f"Inputs must be outside the generated firmware directory: '{path}'")
 
     if not meta.is_file():
-        fail("colcon metadata file does not exist", 2)
+        fail("Colcon metadata file does not exist!")
     if not toolchain.is_file():
-        fail("CMake toolchain file does not exist", 2)
+        fail("CMake toolchain file does not exist!")
 
     for package in packages:
         if not package.is_dir():
-            fail(f"extra package must be a directory: {package}", 2)
+            fail(f"Extra package must be a directory: '{package}'")
+
+    workspace.mkdir(parents=True, exist_ok=True)
 
     if arguments.clean:
-        print(f"cleaning {firmware}")
+        print(f"Cleaning '{firmware}'...")
 
         if firmware.is_symlink():
             firmware.unlink()
         elif firmware.exists():
             shutil.rmtree(firmware)
 
+    if firmware.is_symlink():
+        fail(f"'{firmware}' must not be a symlink!")
+
     if arguments.reuse_workspace:
+        pltfrm_file = firmware / "PLATFORM"
         if (
-            firmware.is_symlink() or
-            (firmware / "PLATFORM").read_text().rstrip("\n") != "generate_lib\ngeneric"
+            not pltfrm_file.is_file() or
+            pltfrm_file.read_text().rstrip("\n") != "generate_lib\ngeneric"
         ):
-            fail("rebuild requires an existing generate-lib workspace")
+            fail("Rebuild requires an existing generate-lib workspace!")
     else:
-        print("creating generate-lib workspace...")
+        if firmware.exists():
+            fail(f"'{firmware}' already exists! Use -r to rebuild or -c to clear.")
+
+        print("Creating generate-lib workspace...")
         subprocess.run(["sudo", "-n", "apt-get", "update"], check=True)
         subprocess.run(
             [*ROS_COMMAND, "run", "micro_ros_setup", "create_firmware_ws.sh", "generate_lib"],
@@ -101,18 +111,15 @@ def build_library(arguments: argparse.Namespace) -> None:
     for package in packages:
         (extra_root / package.name).symlink_to(package, target_is_directory=True)
 
-    output = firmware / "build"
-    if output.exists():
-        shutil.rmtree(output)
+    build_out = firmware / "build"
+    if build_out.exists():
+        shutil.rmtree(build_out)
 
     environment = os.environ.copy()
-    if arguments.debug:
-        environment["CMAKE_BUILD_DEBUG"] = "1"
-    else:
-        environment.pop("CMAKE_BUILD_DEBUG", None)
+    environment["CMAKE_BUILD_TYPE"] = build_type
 
-    print("building micro-ROS static library...")
-    print(f"build mode is {'DEBUG' if arguments.debug else 'RELEASE'}!")
+    print("Building micro-ROS static library...")
+    print(f"Build type is {build_type}!")
 
     subprocess.run(
         [*ROS_COMMAND, "run", "micro_ros_setup", "build_firmware.sh", str(toolchain), str(meta)],
@@ -120,6 +127,13 @@ def build_library(arguments: argparse.Namespace) -> None:
         check=True,
         env=environment
     )
+
+    output = workspace / "output" / build_type.lower()
+    if output.exists():
+        shutil.rmtree(output)
+    
+    shutil.copytree(build_out, output)
+    print(f"Library build copied to '{output}'.")
 
 
 def main() -> None:
@@ -155,10 +169,10 @@ def main() -> None:
         help="include an extra build package (repeatable, omitted packages will get removed)"
     )
     build.add_argument(
-        "-d",
-        dest="debug",
-        action="store_true",
-        help="enable a debug build (CMAKE_BUILD_DEBUG=1)"
+        "--build-type",
+        choices=("Debug", "Release", "RelWithDebInfo"),
+        default="RelWithDebInfo",
+        help="CMake build type"
     )
 
     mode = build.add_mutually_exclusive_group()
